@@ -1,8 +1,14 @@
 from fastapi import FastAPI, HTTPException
 import mysql.connector
 from models.tasks_request import TasksRequest
+from models.tasks_response import TaskResponse
+from fastapi_pagination import Page, add_pagination, paginate, Params
+from fastapi import Depends
+
+
 
 app = FastAPI(title="Task Manager API", version="1.0.0")
+add_pagination(app)
 
 # Connect to the database
 mydb = mysql.connector.connect(
@@ -12,6 +18,10 @@ mydb = mysql.connector.connect(
     database="task_manager"
 )
 
+class CustomParams(Params):
+    size: int = 10
+
+
 cursor = mydb.cursor()
 
 @app.get("/")
@@ -19,12 +29,19 @@ async def read_root():
     return {"message": "Welcome to Task Manager API"}
 
 # get all tasks
-@app.get("/tasks")
-async def get_tasks():
+@app.get("/tasks",response_model=Page[TaskResponse])
+async def get_tasks(params: CustomParams = Depends()):
     query = "select * from tasks"
     cursor.execute(query)
     results=cursor.fetchall()
-    return results
+        # Get column names
+    columns = [desc[0] for desc in cursor.description]
+    # Convert each row to a TaskResponse instance
+    tasks = []
+    for row in results:
+        row_dict = dict(zip(columns, row))
+        tasks.append(TaskResponse(**row_dict))
+    return paginate(tasks,params)
 
 # get task by id
 @app.get("/tasks/{task_id}")
